@@ -42,8 +42,8 @@ fixed house games, so handed in unchanged it plays as that game.
 
 ## Do these in order
 
-1. Run the kit's init in this session, in the new repository, before you write any of the game (the kit's
-   `RULES.txt` gives the command), so the recordings show its anchor.
+1. This is a GitHub-repository entry (the repo already holds the starter commit and LICENSE), so skip the kit's init
+   — it is only for source-bundle entries and would refuse this repo. Start with step 2.
 2. Write your own game under `game/`, in files with one clear job each, named for what they do: the outline the judge
    reads shows file names and declarations. Any library you use goes under `game/vendor/` as its `*.min.js` build.
 3. Build in rounds, never in one go: write, run the game and the kit's local check, then revise. You write a whole
