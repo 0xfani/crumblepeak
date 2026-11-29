@@ -50,8 +50,16 @@ game/src/main.js       seeded run state, camera, fixed 1/60 s loop, state machin
   has a hint where to dig without a minimap.
 - Shots stage the real gameplay loop (real physics, real waves, seeded RNG) rather than drawing a
   composite scene; the only shortcuts are `{ free: true }` placements used to build the bridge in
-  the `build` scene and a couple of stat fields set for the `end` summary. The `edge` and `build`
-  scenes spread their in-frame cracks across all three stages so one frame shows the escalation.
+  the `build` scene, a couple of stat fields set for the `end` summary and the hand-set crack stages.
+  The `build` scene spreads its in-frame cracks across all three stages so one frame shows the
+  escalation.
+- The `edge` cover is a late-run beat: real waves erode the island to ~63% mass, one more real wave
+  pops the old lip so the debris below is genuinely falling, then the miner is placed on the fresh
+  rim and two lip blocks are cracked to stage two for the swing. `crop()` then pins the miner's
+  chest at 64% of the width and their feet at 38% of the height, so the rim, the cracks and the fall
+  own the right side of the frame instead of a small subject under a wide sky. `build` uses the same
+  crop (62% / 38%) for a tighter bridge composition. No extra painting: every frame is still the
+  live renderer.
 
 ## Verification
 
@@ -62,6 +70,8 @@ game/src/main.js       seeded run state, camera, fixed 1/60 s loop, state machin
 - All four `?shot=` scenes rendered in headless Chrome at 1280×720 with `?seed=7` (profile outside
   the repo) and inspected for composition, HUD legibility, texture variants, crack stages and the
   larger animated miner; the walk, swing, counter-flash and win screens were rendered separately.
+  The `edge` render was repeated and compared byte for byte, confirming the staged frame is
+  deterministic; the HUD reads 63% mass, 00:30 and 3.3 s crumble, with the rim lip at stage two.
 - No console errors in the shot page; live loop, input, crumble and state changes exercised in Chrome.
 - `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` writes `out/dossier.json` (checked).
 

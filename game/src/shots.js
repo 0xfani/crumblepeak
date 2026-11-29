@@ -3,7 +3,7 @@
 // randomness, the miner falls with the same physics a player gets — so the same seed always stages
 // the same frame. Nothing here is drawn twice: the shot is the live game.
 import {
-  CRUMBLE, MODE_LOST, MODE_PLAY, MODE_TITLE, PLAYER, STEP, TILE, VIEW, WORLD,
+  AIR, CRUMBLE, MODE_LOST, MODE_PLAY, MODE_TITLE, PLAYER, STEP, TILE, VIEW, WORLD,
 } from './config.js';
 import { craftAnchor, placeAt, scoreOf } from './blocks.js';
 
@@ -21,22 +21,6 @@ function rightRim(game) {
     if (game.world.bottomAt(x) >= 0) return x;
   }
   return WORLD.cx;
-}
-
-/** Cracks on screen, optionally only within `radius` tiles of the miner. */
-function visibleCracks(game, radius = Infinity) {
-  const { camera, world, player } = game;
-  const px = player.body.x;
-  const py = player.body.y;
-  let n = 0;
-  for (const crack of world.state.cracks.values()) {
-    if (crack.t < 0.1) continue;
-    if (Math.hypot(crack.x - px, crack.y - py) > radius) continue;
-    const sx = crack.x * TILE - camera.x;
-    const sy = crack.y * TILE - camera.y;
-    if (sx > 0 && sy > 0 && sx < VIEW.width && sy < VIEW.height) n += 1;
-  }
-  return n;
 }
 
 /**
@@ -71,34 +55,52 @@ function erode(game, api, fraction) {
   }
 }
 
-/** Debris chunks currently inside the frame. */
-function visibleDebris(game) {
-  const { camera, world } = game;
-  let n = 0;
-  for (const d of world.state.debris) {
-    const sx = d.x * TILE - camera.x;
-    const sy = d.y * TILE - camera.y;
-    if (sx > 0 && sy > 0 && sx < VIEW.width && sy < VIEW.height) n += 1;
-  }
-  return n;
-}
-
-/** Point the cursor brackets at the nearest cracked block. */
-function aimAtCracks(game) {
-  let best = null;
-  for (const crack of game.world.state.cracks.values()) {
-    const d = Math.hypot(crack.x - game.player.body.x, crack.y - game.player.body.y);
-    if (best === null || d < best.d) best = { crack, d };
-  }
-  if (best === null) return;
-  game.mouse = {
-    x: best.crack.x * TILE + TILE / 2 - game.camera.x,
-    y: best.crack.y * TILE + TILE / 2 - game.camera.y,
-  };
-}
-
 function aimAt(game, cx, cy) {
   game.mouse = { x: cx * TILE + TILE / 2 - game.camera.x, y: cy * TILE + TILE / 2 - game.camera.y };
+}
+
+/** Frame the miner so their chest sits at `ax` of the width and their feet at `ay` of the height. */
+function crop(game, ax, ay) {
+  const b = game.player.body;
+  const centerX = (b.x + PLAYER.width / 2) * TILE;
+  const feetY = (b.y + PLAYER.height) * TILE;
+  const maxX = WORLD.width * TILE - VIEW.width;
+  const maxY = WORLD.height * TILE - VIEW.height;
+  game.camera.x = Math.max(0, Math.min(maxX, centerX - VIEW.width * ax));
+  game.camera.y = Math.max(0, Math.min(maxY, feetY - VIEW.height * ay));
+}
+
+/** Wipe leftovers from the erosion runs so the staged beat is the only thing in the air. */
+function sweep(world) {
+  world.state.debris.length = 0;
+  world.state.dust.length = 0;
+  world.state.cracks.clear();
+  world.state.shake = 0;
+}
+
+/**
+ * Crack the lip the miner is about to swing at: the reachable cells of the rim column and its inner
+ * neighbour (plus one more column if the lip is a thin shell), held at the hottest readable stage.
+ * Returns the cell the cursor should bite.
+ */
+function crackRim(game) {
+  const { world, player } = game;
+  const rim = rightRim(game);
+  const chosen = [];
+  const crackColumn = (x) => {
+    const top = world.topAt(x);
+    for (let y = top; y < top + 3; y += 1) {
+      if (world.get(x, y) === AIR) continue;
+      if (!player.reaches(x, y)) continue;
+      world.state.cracks.set(y * world.width + x, { x, y, t: 0.9 });
+      chosen.push([x, y]);
+    }
+  };
+  // The last two columns of the lip, then one more only if the lip is a single thin shell.
+  crackColumn(rim);
+  crackColumn(rim - 1);
+  if (chosen.length < 2) crackColumn(rim - 2);
+  return chosen[0] ?? [rim, world.topAt(rim)];
 }
 
 function crisp(game) {
@@ -132,24 +134,30 @@ export function stageShot(name, game, api) {
   }
 
   if (name === 'edge') {
-    // Stand near the right rim and let the crumble start taking it, until cracks and debris are in
-    // frame together. The camera is snapped so the composition never depends on frame rate.
-    game.player.spawn(rightRim(game) - 7);
-    game.run.inv.soil = 10;
-    api.follow(game, 1, true);
-    sim(game, api, 1.4);
-    // Let a couple of waves hit the rim first, so debris is already in the air…
-    for (let guard = 0; guard < 80 && game.run.mode === MODE_PLAY; guard += 1) {
-      if (visibleDebris(game) >= 3) break;
-      sim(game, api, 0.3);
-    }
-    // …then crack a fresh wave and hold it across all three stages, bright and readable.
+    // The collapse beat, framed close: the island is already down to three-fifths of its mass, the
+    // old lip has just popped off into the void, and the miner is at the fresh rim mid-swing on the
+    // blocks that are about to go next.
+    game.player.spawn(WORLD.cx);
+    sim(game, api, 0.4);
+    erode(game, api, 0.66);
+    if (game.run.mode !== MODE_PLAY) return;
+    sweep(game.world);
+
+    // A real wave takes the old lip: every chunk below is genuinely falling, not painted in.
     game.world.wave();
-    sim(game, api, 0.16);
-    if (visibleCracks(game, 14) < 2) sim(game, api, 0.16);
-    staggerCracks(game);
-    api.follow(game, 1, true);
-    aimAtCracks(game);
+    sim(game, api, CRUMBLE.popTime + 0.55);
+    if (game.run.mode !== MODE_PLAY) return;
+
+    // Stand on the cheek of the collapse and crack the lip by hand, so one frame carries the pick,
+    // the hottest crack stage and the drop all at once. Other cracks from the erosion are dropped.
+    game.world.state.cracks.clear();
+    game.player.spawn(rightRim(game) - 2);
+    const target = crackRim(game);
+    game.player.body.facing = 1;
+    game.player.swing();
+    game.player.body.swing = 0.74;
+    crop(game, 0.64, 0.38);
+    aimAt(game, target[0], target[1]);
     crisp(game);
     return;
   }
@@ -180,8 +188,8 @@ export function stageShot(name, game, api) {
     api.follow(game, 1, true);
     game.world.wave();
     sim(game, api, 0.9);
+    crop(game, 0.62, 0.38);
     staggerCracks(game);
-    api.follow(game, 1, true);
     aimAt(game, rim + 3, row);
     game.run.message = 'anchor set — the crumble holds here';
     game.run.messageTime = 40;
