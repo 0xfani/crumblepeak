@@ -1,6 +1,7 @@
 // Boot and the one loop. The world is generated once from the seed; a run starts on the title screen
 // and moves through play, pause, win and game over. Simulation advances in fixed 1/60 s steps, the
 // renderer paints what is there, and every outcome the rules reported this frame becomes a sound.
+// The peakstone count is handed to the world each step, which is what tightens the crumble.
 //
 // ?seed=N fixes the island. ?shot=start|edge|build|end (&seed=N) stages that scene for a screenshot
 // instead of running the loop, paints it twice and sets window.__shotReady.
@@ -20,6 +21,8 @@ import {
 import { stageShot } from './shots.js';
 
 const MAX_FRAME = 0.25;
+/** How fast the HUD's peakstone counter cools off after a pickup. */
+const GEM_FLASH_DECAY = 2.6;
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
@@ -44,6 +47,8 @@ export function createRun(seedValue) {
     message: '',
     messageTime: 0,
     fallSound: false,
+    gemFlash: 0,
+    screenClock: 0,
   };
   const game = {
     seed: seedValue,
@@ -81,13 +86,15 @@ export function reset(game) {
   run.message = '';
   run.messageTime = 0;
   run.fallSound = false;
+  run.gemFlash = 0;
+  run.screenClock = 0;
   game.events.length = 0;
   follow(game, 1, true);
 }
 
 /** The camera trails the miner, but never leaves the world. */
 export function follow(game, rate, snap = false) {
-  const { camera, player, run } = game;
+  const { camera, player } = game;
   const b = player.body;
   const tx = (b.x + PLAYER.width / 2) * TILE - VIEW.width / 2;
   const ty = (b.y + PLAYER.height / 2) * TILE - VIEW.height * 0.48;
@@ -105,6 +112,7 @@ function lose(game, message) {
   run.message = message;
   run.messageTime = 0;
   run.score = scoreOf(run);
+  run.screenClock = 0;
   game.events.push({ type: 'over' });
 }
 
@@ -120,8 +128,12 @@ export function step(game, dt, controls = {}) {
   const { run, world, player } = game;
   if (run.mode !== MODE_PLAY) return;
   run.time += dt;
+  run.screenClock += dt;
   if (run.messageTime > 0) run.messageTime = Math.max(0, run.messageTime - dt);
+  if (run.gemFlash > 0) run.gemFlash = Math.max(0, run.gemFlash - dt * GEM_FLASH_DECAY);
 
+  // The crumble listens to the peakstone count, so the last stones are a real race.
+  world.state.peakstonesFound = run.peakstones;
   world.tick(dt);
   for (const event of world.takeEvents()) game.events.push(event);
 
@@ -154,6 +166,7 @@ export function step(game, dt, controls = {}) {
   if (run.peakstones >= PEAKSTONES) {
     run.mode = MODE_WON;
     run.score = scoreOf(run);
+    run.screenClock = 0;
     game.events.push({ type: 'win' });
   }
 }
@@ -164,7 +177,7 @@ function playSounds(audio, events) {
     else if (event.type === 'place') audio.place();
     else if (event.type === 'crack') audio.crack();
     else if (event.type === 'pop') audio.pop();
-    else if (event.type === 'gem') audio.gem();
+    else if (event.type === 'gem') audio.gem(event.count ?? 1);
     else if (event.type === 'craft') audio.craft();
     else if (event.type === 'anchor') audio.anchor();
     else if (event.type === 'deny') audio.deny();
@@ -203,8 +216,10 @@ function runGame(game, renderer) {
 
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    const frameDt = Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
+    accumulator += frameDt;
+    game.run.screenClock += frameDt;
 
     const actions = input.takeActions();
     const { run } = game;

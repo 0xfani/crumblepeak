@@ -5,8 +5,9 @@
 // vendored make.fun library.
 //
 // CRUMBLEPEAK: a 2D side-view voxel sandbox on a floating island that crumbles at its rim. Waves of edge
-// blocks crack orange and pop into the void as debris, shrinking the island; the player mines, builds
+// blocks crack in stages and pop into the void as debris, shrinking the island; the player mines, builds
 // outward, binds anchor stones (3 rock) that hold a line, and gathers six peakstones from the deep rock.
+// Every peakstone pulled shortens the gap before the next wave, so the last stones are a race.
 // Title, play, win and game-over screens; a seeded island; WebAudio synth sound only.
 //
 // ?shot=start|edge|build|end&seed=N stages a deterministic screenshot scene.

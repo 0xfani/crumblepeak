@@ -1,10 +1,12 @@
 // All sound is synthesised at runtime with WebAudio: no files, no network. A dig is a soft low thud,
-// a place a short wooden click, the crumble a dry tick, a peakstone a rising chime, and the void a
-// falling whoosh. The context is created on the first key or click, as browsers require.
+// a place a short wooden click, the crumble a dry tick, a peakstone a rising chime that climbs with
+// each stone, and a falling chunk a heavy two-part thud under a rubble wash. The context is created
+// on the first key or click, as browsers require.
 export function createAudio() {
   let ctx = null;
   let master = null;
   let muted = false;
+  const MASTER_GAIN = 0.33;
 
   function unlock() {
     if (muted) return null;
@@ -14,7 +16,7 @@ export function createAudio() {
         if (!Ctor) return null;
         ctx = new Ctor();
         master = ctx.createGain();
-        master.gain.value = 0.33;
+        master.gain.value = MASTER_GAIN;
         master.connect(ctx.destination);
       }
       if (ctx.state === 'suspended') ctx.resume();
@@ -24,6 +26,7 @@ export function createAudio() {
     }
   }
 
+  /** A percussive envelope: near-silent, up over `attack`, then exponential decay to nothing. */
   function env(gainNode, t0, gain, dur, attack) {
     const g = gainNode.gain;
     g.setValueAtTime(0.0001, t0);
@@ -81,13 +84,22 @@ export function createAudio() {
       noise({ dur: 0.09, gain: 0.1, freq: 2300, q: 2.2, delay: 0 });
       tone({ freq: 720, to: 500, type: 'triangle', dur: 0.06, gain: 0.04 });
     },
+    /** A chunk leaving the island: a low body thud with a rubble wash over it. */
     pop() {
-      noise({ dur: 0.28, gain: 0.13, freq: 500, q: 0.6, sweep: 0.25 });
-      tone({ freq: 110, to: 48, type: 'sine', dur: 0.26, gain: 0.16 });
+      tone({ freq: 96, to: 34, type: 'sine', dur: 0.34, gain: 0.2, attack: 0.006 });
+      tone({ freq: 58, to: 26, type: 'triangle', dur: 0.42, gain: 0.12, delay: 0.015 });
+      noise({ dur: 0.3, gain: 0.14, freq: 480, q: 0.55, sweep: 0.2 });
+      noise({ dur: 0.16, gain: 0.06, freq: 110, q: 0.9, delay: 0.01, sweep: 0.4 });
     },
-    gem() {
-      [660, 880, 1320].forEach((freq, i) => tone({ freq, type: 'sine', dur: 0.5, gain: 0.15, delay: i * 0.075 }));
-      tone({ freq: 1760, type: 'triangle', dur: 0.7, gain: 0.06, delay: 0.16 });
+    /** A peakstone: a rising four-note chime, higher the more stones are already out. */
+    gem(count = 1) {
+      const base = 587 * Math.pow(2, Math.min(6, Math.max(0, count - 1)) / 12);
+      [0, 4, 7, 12].forEach((semitone, i) => {
+        const freq = base * Math.pow(2, semitone / 12);
+        tone({ freq, type: 'sine', dur: 0.5 + i * 0.03, gain: 0.12, delay: i * 0.07 });
+        tone({ freq: freq * 2, type: 'triangle', dur: 0.28, gain: 0.035, delay: i * 0.07 });
+      });
+      tone({ freq: base * 4, type: 'sine', dur: 0.8, gain: 0.045, delay: 0.22 });
     },
     craft() {
       tone({ freq: 240, to: 400, type: 'triangle', dur: 0.16, gain: 0.13 });
@@ -109,16 +121,19 @@ export function createAudio() {
       tone({ freq: 146, to: 73, type: 'sine', dur: 1.1, gain: 0.15, delay: 0.18 });
       noise({ dur: 0.7, gain: 0.07, freq: 240, q: 0.7, sweep: 0.4, delay: 0.1 });
     },
+    /** The island holds: a warm chord, a bell on top, and a shimmer that keeps going. */
     win() {
-      [523, 659, 784, 1046].forEach((freq, i) => tone({ freq, type: 'triangle', dur: 0.6, gain: 0.13, delay: i * 0.11 }));
-      tone({ freq: 1568, type: 'sine', dur: 0.9, gain: 0.05, delay: 0.44 });
+      [523, 659, 784, 1046].forEach((freq, i) => tone({ freq, type: 'triangle', dur: 0.7, gain: 0.11, delay: i * 0.1 }));
+      [1319, 1568].forEach((freq, i) => tone({ freq, type: 'sine', dur: 1.2, gain: 0.06, delay: 0.5 + i * 0.14 }));
+      tone({ freq: 262, type: 'sine', dur: 1.6, gain: 0.08, delay: 0.05 });
+      noise({ dur: 1.1, gain: 0.035, freq: 5200, q: 0.7, delay: 0.3, sweep: 0.3 });
     },
     start() {
       tone({ freq: 392, to: 587, type: 'triangle', dur: 0.22, gain: 0.1 });
     },
     toggleMute() {
       muted = !muted;
-      if (master) master.gain.value = muted ? 0 : 0.33;
+      if (master) master.gain.value = muted ? 0 : MASTER_GAIN;
       return muted;
     },
     get muted() {

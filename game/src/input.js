@@ -7,15 +7,26 @@ export const ACTION_CRAFT = 4;
 export const ACTION_PAUSE = 8;
 export const ACTION_MUTE = 16;
 
+/** Keys the page must keep for the game (space and arrows would otherwise scroll). */
+const SWALLOWED = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
 export function createInput(canvas, view) {
   const held = new Set();
   const mouse = { x: view.width / 2, y: view.height / 2, dig: false, place: false };
   let actions = 0;
   let slot = -1;
 
+  /** A pointer event in the canvas, in design-resolution pixels. */
+  function toView(event) {
+    const box = canvas.getBoundingClientRect();
+    mouse.x = ((event.clientX - box.left) / box.width) * view.width;
+    mouse.y = ((event.clientY - box.top) / box.height) * view.height;
+  }
+
   window.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return; // leave browser shortcuts alone
     if (event.repeat) {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
+      if (SWALLOWED.has(event.code)) event.preventDefault();
       return;
     }
     if (event.code === 'Enter' || event.code === 'NumpadEnter') actions |= ACTION_CONFIRM;
@@ -25,21 +36,19 @@ export function createInput(canvas, view) {
     if (event.code === 'KeyM') actions |= ACTION_MUTE;
     if (/^Digit[1-3]$/.test(event.code)) slot = Number(event.code.slice(5)) - 1;
     held.add(event.code);
-    if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
+    if (SWALLOWED.has(event.code)) event.preventDefault();
   });
   window.addEventListener('keyup', (event) => held.delete(event.code));
-  window.addEventListener('blur', () => held.clear());
+  window.addEventListener('blur', () => {
+    held.clear();
+    mouse.dig = false;
+    mouse.place = false;
+  });
 
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  canvas.addEventListener('pointermove', (event) => {
-    const box = canvas.getBoundingClientRect();
-    mouse.x = ((event.clientX - box.left) / box.width) * view.width;
-    mouse.y = ((event.clientY - box.top) / box.height) * view.height;
-  });
+  canvas.addEventListener('pointermove', toView);
   canvas.addEventListener('pointerdown', (event) => {
-    const box = canvas.getBoundingClientRect();
-    mouse.x = ((event.clientX - box.left) / box.width) * view.width;
-    mouse.y = ((event.clientY - box.top) / box.height) * view.height;
+    toView(event);
     if (event.button === 0) {
       mouse.dig = true;
       actions |= ACTION_CONFIRM;

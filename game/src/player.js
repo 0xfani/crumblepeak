@@ -1,12 +1,24 @@
-// The miner: a small warm-lit body that walks, jumps and falls through the block grid, stopped by
-// solid cells one axis at a time. It also answers which cell the mouse points at. Standing still is
-// safe only as long as the crumble leaves the ground beneath it.
+// The miner: a warm-lit body that walks, jumps and falls through the block grid, stopped by solid
+// cells one axis at a time. It also answers which cell the mouse points at, and carries the small
+// animation state (bob clock, walk phase, pick swing, landing squash) the renderer reads.
+// Standing still is safe only as long as the crumble leaves the ground beneath it.
 import { PLAYER, WORLD } from './config.js';
 
+/** How long a pick swing plays, in seconds. */
+const SWING_TIME = 0.3;
+/** How long a landing squash lasts, in seconds. */
+const SQUASH_TIME = 0.22;
+
 export function createPlayer(world) {
-  const body = { x: 0, y: 0, vx: 0, vy: 0, onGround: false, facing: 1, walk: 0, airTime: 0 };
+  const body = {
+    x: 0, y: 0, vx: 0, vy: 0,
+    onGround: false, facing: 1,
+    walk: 0, clock: 0, airTime: 0,
+    swing: 0, squash: 0,
+  };
   let coyote = 0;
   let jumpBuffer = 0;
+  let jumpHeld = false;
 
   function spawn(column) {
     body.x = column + 0.5 - PLAYER.width / 2;
@@ -15,8 +27,13 @@ export function createPlayer(world) {
     body.vy = 0;
     body.facing = 1;
     body.onGround = true;
+    body.walk = 0;
+    body.clock = 0;
+    body.swing = 0;
+    body.squash = 0;
     coyote = PLAYER.coyote;
     jumpBuffer = 0;
+    jumpHeld = false;
   }
 
   function blocked(x, y) {
@@ -30,13 +47,24 @@ export function createPlayer(world) {
     return false;
   }
 
+  /** Play the pick swing; mining calls this so the arm and pick move in the same frame. */
+  function swing() {
+    body.swing = 1;
+  }
+
   /** Advance one step with `move` (-1, 0, 1) and `jump` held. */
   function update(dt, move, jump) {
+    body.clock += dt;
+    body.swing = Math.max(0, body.swing - dt / SWING_TIME);
+    body.squash = Math.max(0, body.squash - dt / SQUASH_TIME);
+
     body.vx = move * PLAYER.speed;
     if (move !== 0) body.facing = move;
-    body.walk = move !== 0 ? body.walk + dt * 9 : body.walk + dt * 2;
-    jumpBuffer = jump ? Math.max(0, jumpBuffer - dt) : 0;
-    if (jump) jumpBuffer = PLAYER.jumpBuffer;
+    body.walk += move !== 0 ? dt * 10 : dt * 2.5;
+
+    // A jump is buffered on the press, not while the key is held, so holding it cannot bunny-hop.
+    jumpBuffer = jump && !jumpHeld ? PLAYER.jumpBuffer : Math.max(0, jumpBuffer - dt);
+    jumpHeld = jump;
     coyote = body.onGround ? PLAYER.coyote : Math.max(0, coyote - dt);
 
     if (jumpBuffer > 0 && coyote > 0) {
@@ -74,6 +102,8 @@ export function createPlayer(world) {
         body.y = Math.floor(ny + PLAYER.height) - PLAYER.height - 0.001;
         body.onGround = true;
         body.airTime = 0;
+        // Land hard enough and the legs take the hit; the renderer squashes the sprite.
+        if (!wasGround && body.vy > 9) body.squash = Math.min(1, body.vy / 26);
       } else {
         body.y = Math.ceil(ny);
       }
@@ -102,5 +132,5 @@ export function createPlayer(world) {
     return body.y > WORLD.height - 8;
   }
 
-  return { body, spawn, update, blocked, reaches, overlaps, inVoid };
+  return { body, spawn, update, swing, blocked, reaches, overlaps, inVoid };
 }

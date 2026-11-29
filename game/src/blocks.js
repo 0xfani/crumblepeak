@@ -1,7 +1,7 @@
 // The verb layer over the grid: mining yields a block into the pack, placing spends one, and Q
 // spends three rock on an anchor stone — the one thing the crumble cannot take. Every outcome lands
 // in game.events so the loop can play the right sound and nudge the screen.
-import { AIR, BLOCKS, CRAFT_COST, PEAK, SLOT_BLOCK, SLOTS } from './config.js';
+import { AIR, BLOCKS, CRAFT_COST, PEAK, PEAKSTONES, SLOT_BLOCK, SLOTS } from './config.js';
 
 /** The block id the selected hotbar slot places. */
 export function selectedBlock(game) {
@@ -14,18 +14,20 @@ export function mineAt(game, cx, cy) {
   if (!player.reaches(cx, cy)) return false;
   const id = world.dig(cx, cy);
   if (id === AIR) return false;
+  player.swing();
   run.dug += 1;
   const spec = BLOCKS[id];
   if (id === PEAK) {
     run.peakstones += 1;
-    run.message = run.peakstones >= 6 ? 'the last peakstone wakes' : `peakstone ${run.peakstones} of 6`;
+    run.gemFlash = 1;
+    run.message = run.peakstones >= PEAKSTONES ? 'the last peakstone wakes' : `peakstone ${run.peakstones} of ${PEAKSTONES}`;
     run.messageTime = 2.6;
-    game.events.push({ type: 'gem' });
+    game.events.push({ type: 'gem', count: run.peakstones });
   } else if (spec.yields) {
     run.inv[spec.yields] += 1;
     run.message = `+1 ${spec.yields}`;
     run.messageTime = 1.1;
-    game.events.push({ type: 'dig' });
+    game.events.push({ type: 'dig', block: id });
   }
   return true;
 }
@@ -73,4 +75,3 @@ export function craftAnchor(game) {
 export function scoreOf(run) {
   return run.peakstones * 1000 + run.placed * 10 + run.dug * 4 + Math.round(run.mass / 4) + Math.round(run.time * 5);
 }
-

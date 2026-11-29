@@ -1,13 +1,18 @@
 // The island grid: seeded generation (a warm-skinned floating mass of turf, soil, rock and deeprock,
 // with six peakstones sealed in the core), reading and writing cells, and the game's twist — the
 // crumble. Every few seconds a wave picks exposed rim blocks, cracks them, and pops them off into the
-// void; the pieces fall as debris trailing dust, and the island loses mass. Anchor stone protects
-// itself and the eight cells around it, which is the only way to hold a line.
+// void; the pieces fall as debris trailing dust, the spot a block leaves coughs up a puff, and the
+// island loses mass. Anchor stone protects itself and the eight cells around it.
 import {
-  AIR, ANCHOR, BLOCKS, CRUMBLE, DEEP, PEAK, PEAKSTONES, ROCK, SOIL, TURF, WORLD,
+  AIR, ANCHOR, BLOCKS, CRUMBLE, DEEP, PEAK, PEAKSTONES, ROCK, SOIL, TURF, WORLD, crumbleInterval,
 } from './config.js';
 
 const POP_SPEED = 26;
+/** How hard one popped block kicks the screen. Waves read as heaviness, not noise. */
+const POP_SHAKE = 4.4;
+const MAX_SHAKE = 15;
+/** Dust is garnish, not weather: cap the live particles so a big wave still reads cleanly. */
+const MAX_DUST = 240;
 
 export function createWorld(random) {
   const w = WORLD.width;
@@ -27,6 +32,7 @@ export function createWorld(random) {
     interval: CRUMBLE.baseInterval,
     waves: 0,
     popped: 0,
+    peakstonesFound: 0,
   };
 
   const index = (x, y) => y * w + x;
@@ -86,7 +92,9 @@ export function createWorld(random) {
     state.shake = 0;
     state.mass = 0;
     state.waves = 0;
+    state.popped = 0;
     state.waveClock = 0;
+    state.peakstonesFound = 0;
     state.interval = CRUMBLE.baseInterval;
 
     const { cx, surface, halfWidth, depth } = WORLD;
@@ -204,6 +212,26 @@ export function createWorld(random) {
     return picked.length;
   }
 
+  /** A small ring of grit where a block left the island: quick, warm-grey, gone in half a second. */
+  function puff(x, y) {
+    for (let i = 0; i < 8; i += 1) {
+      const angle = random() * Math.PI * 2;
+      const speed = 0.6 + random() * 1.7;
+      const life = 0.34 + random() * 0.3;
+      state.dust.push({
+        x: x + 0.25 + random() * 0.5,
+        y: y + 0.3 + random() * 0.4,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed * 0.5 - 0.45,
+        size: 0.1 + random() * 0.17,
+        life,
+        maxLife: life,
+        warm: random() < 0.55,
+        drift: 0.55,
+      });
+    }
+  }
+
   function popBlock(x, y) {
     const id = get(x, y);
     if (id === AIR) return;
@@ -214,11 +242,11 @@ export function createWorld(random) {
       state.debris.push({
         x: x + 0.1 + random() * 0.8,
         y: y + 0.1 + random() * 0.8,
-        vx: (random() - 0.5) * 3.6,
-        vy: -random() * 1.2 + 0.7,
-        size: 0.32 + random() * 0.36,
+        vx: (random() - 0.5) * 3.8,
+        vy: -random() * 1.2 + 0.6,
+        size: 0.3 + random() * 0.34,
         rot: random() * Math.PI * 2,
-        spin: (random() - 0.5) * 7,
+        spin: (random() - 0.5) * 8,
         life: 5,
         maxLife: 5,
         color: spec.base,
@@ -226,15 +254,17 @@ export function createWorld(random) {
         dustClock: 0,
       });
     }
-    state.shake = Math.min(14, state.shake + 3.2);
-    state.events.push({ type: 'pop', x, y });
+    puff(x, y);
+    state.shake = Math.min(MAX_SHAKE, state.shake + POP_SHAKE);
+    state.events.push({ type: 'pop', x, y, block: id });
   }
 
   /** Advance the crumble, cracks and debris. */
   function tick(dt) {
     state.waveClock += dt;
-    state.interval = Math.max(CRUMBLE.minInterval, CRUMBLE.baseInterval - state.waves * CRUMBLE.intervalRamp);
-    if (state.waveClock >= (state.waves === 0 ? CRUMBLE.firstWave : state.interval)) {
+    state.interval = crumbleInterval(state.peakstonesFound, state.waves);
+    const wait = state.waves === 0 ? CRUMBLE.firstWave : state.interval;
+    if (state.waveClock >= wait) {
       state.waveClock = 0;
       wave();
     }
@@ -256,10 +286,12 @@ export function createWorld(random) {
       d.life -= dt;
       d.dustClock -= dt;
       if (d.dustClock <= 0) {
-        d.dustClock = 0.06;
+        d.dustClock = 0.11;
         state.dust.push({
-          x: d.x, y: d.y, vx: (random() - 0.5) * 0.8, vy: -random() * 0.6,
-          size: 0.12 + random() * 0.26, life: 1.1, maxLife: 1.1,
+          x: d.x, y: d.y,
+          vx: (random() - 0.5) * 0.7, vy: -random() * 0.5,
+          size: 0.1 + random() * 0.22, life: 1.1, maxLife: 1.1,
+          warm: false, drift: 0.15,
         });
       }
       if (d.life <= 0 || d.y > h + 8) state.debris.splice(i, 1);
@@ -269,10 +301,13 @@ export function createWorld(random) {
       const p = state.dust[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      p.vx *= 1 - p.drift * dt;
+      p.vy += (p.vy < 0.3 ? 0.5 : 0) * dt;
       p.life -= dt;
       if (p.life <= 0) state.dust.splice(i, 1);
     }
 
+    if (state.dust.length > MAX_DUST) state.dust.splice(0, state.dust.length - MAX_DUST);
     state.shake = Math.max(0, state.shake - 18 * dt);
   }
 

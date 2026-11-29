@@ -1,7 +1,7 @@
 // The four screenshot scenes behind ?shot=start|edge|build|end. Each one regenerates the island from
 // the seed, then plays the real rules forward with fixed steps — the crumble runs on its own seeded
 // randomness, the miner falls with the same physics a player gets — so the same seed always stages
-// the same frame. Nothing here is drawn twice: the shots net is the live game.
+// the same frame. Nothing here is drawn twice: the shot is the live game.
 import {
   CRUMBLE, MODE_LOST, MODE_PLAY, MODE_TITLE, PLAYER, STEP, TILE, VIEW, WORLD,
 } from './config.js';
@@ -37,6 +37,29 @@ function visibleCracks(game, radius = Infinity) {
     if (sx > 0 && sy > 0 && sx < VIEW.width && sy < VIEW.height) n += 1;
   }
   return n;
+}
+
+/**
+ * Spread the cracks in frame across the three readability stages (light, deep, about to fall), so one
+ * screenshot shows the whole escalation; cracks off camera are left mid-crack. Sorted by distance to
+ * the miner, so the picture is the same every render.
+ */
+function staggerCracks(game) {
+  const { camera, player } = game;
+  const levels = [0.52, 0.86, 0.18];
+  const inFrame = [...game.world.state.cracks.values()]
+    .filter((crack) => {
+      const sx = crack.x * TILE - camera.x;
+      const sy = crack.y * TILE - camera.y;
+      return sx > 0 && sy > 0 && sx < VIEW.width && sy < VIEW.height;
+    })
+    .sort((a, b) => Math.hypot(a.x - player.body.x, a.y - player.body.y) - Math.hypot(b.x - player.body.x, b.y - player.body.y));
+  inFrame.forEach((crack, i) => {
+    crack.t = levels[i % levels.length];
+  });
+  for (const crack of game.world.state.cracks.values()) {
+    if (!inFrame.includes(crack)) crack.t = 0.45;
+  }
 }
 
 /** Erode the island to `fraction` of its starting mass by running real waves, with the miner at rest. */
@@ -120,10 +143,11 @@ export function stageShot(name, game, api) {
       if (visibleDebris(game) >= 3) break;
       sim(game, api, 0.3);
     }
-    // …then crack a fresh wave, and stop while those cracks are still bright and spreading.
+    // …then crack a fresh wave and hold it across all three stages, bright and readable.
     game.world.wave();
-    sim(game, api, 0.7);
-    if (visibleCracks(game, 14) < 2) sim(game, api, 0.24);
+    sim(game, api, 0.16);
+    if (visibleCracks(game, 14) < 2) sim(game, api, 0.16);
+    staggerCracks(game);
     api.follow(game, 1, true);
     aimAtCracks(game);
     crisp(game);
@@ -154,10 +178,9 @@ export function stageShot(name, game, api) {
     game.player.body.vy = 0;
     game.run.mode = MODE_PLAY;
     api.follow(game, 1, true);
-    game.run.message = 'anchor set — the crumble holds here';
-    game.run.messageTime = 40;
     game.world.wave();
     sim(game, api, 0.9);
+    staggerCracks(game);
     api.follow(game, 1, true);
     aimAt(game, rim + 3, row);
     game.run.message = 'anchor set — the crumble holds here';
@@ -194,4 +217,3 @@ export function stageShot(name, game, api) {
   api.frameIsland(game);
   crisp(game);
 }
-

@@ -1,6 +1,7 @@
 // The full-screen moments: the title card over the living island, the pause veil, the win when all
-// six peakstones are up, and the game over when the miner falls or the island's mass is gone. Each
-// carries its own score line and the one key that moves on.
+// six peakstones are up — with a short "the island holds" celebration of rising motes — and the game
+// over when the miner falls or the island's mass is gone. Each carries its own score line and the
+// one key that moves on.
 import { DISPLAY, FONT, PALETTE, PEAKSTONES, VIEW } from './config.js';
 import { formatTime } from './hud.js';
 
@@ -11,6 +12,29 @@ function dim(g, alpha = 0.62) {
   grad.addColorStop(1, `rgba(16,8,24,${Math.min(0.92, alpha + 0.1)})`);
   g.fillStyle = grad;
   g.fillRect(0, 0, VIEW.width, VIEW.height);
+}
+
+/** Slow motes rising out of the dark: the island's held breath, on the win screen. */
+function celebration(g, t) {
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 46; i += 1) {
+    // Deterministic scatter from the index, so the picture never shimmers unpredictably.
+    const seed = (i * 0.6180339887) % 1;
+    const drift = Math.sin(t * 0.7 + i * 1.7) * 18;
+    const x = 120 + seed * (VIEW.width - 240) + drift;
+    const rise = (t * (28 + seed * 46) + i * 61) % (VIEW.height + 80);
+    const y = VIEW.height + 30 - rise;
+    const life = Math.min(1, Math.min(rise / 120, (VIEW.height + 60 - rise) / 180));
+    if (life <= 0) continue;
+    const cyan = i % 3 === 0;
+    const size = 2 + (i % 3);
+    g.globalAlpha = life * (0.22 + (i % 5) * 0.08);
+    g.fillStyle = cyan ? PALETTE.glow : PALETTE.amber;
+    g.fillRect(x, y, size, size);
+    if (size > 2) g.fillRect(x - 2, y + 1, size + 4, 1);
+  }
+  g.restore();
 }
 
 export function drawTitle(g, game) {
@@ -73,7 +97,6 @@ export function drawTitle(g, game) {
     ['Q', 'bind an anchor stone from 3 rock'],
     ['1 / 2 / 3', 'pick soil, rock or anchor'],
   ];
-  g.font = `13px ${FONT}`;
   rows.forEach(([key, what], i) => {
     const y = boxY + 28 + i * 21;
     g.textAlign = 'right';
@@ -97,10 +120,10 @@ export function drawTitle(g, game) {
 
   g.textAlign = 'center';
   g.font = `600 13px ${FONT}`;
-  g.fillStyle = 'rgba(246,236,216,0.72)';
+  g.fillStyle = 'rgba(246,236,216,0.8)';
   g.fillText('collect all six peakstones buried in the core before the edge eats the ground under you', VIEW.width / 2, 544);
-  g.fillStyle = 'rgba(246,236,216,0.5)';
-  g.fillText('anchor stone is the only thing the crumble cannot take', VIEW.width / 2, 566);
+  g.fillStyle = 'rgba(246,236,216,0.6)';
+  g.fillText('every stone you pull makes the crumble come faster', VIEW.width / 2, 566);
 
   const pulse = 0.82 + 0.18 * Math.sin(run.time * 3.4);
   g.save();
@@ -114,7 +137,7 @@ export function drawTitle(g, game) {
   g.fillText('press Enter or click to start', VIEW.width / 2, 623);
   g.restore();
   g.font = `11px ${FONT}`;
-  g.fillStyle = 'rgba(246,236,216,0.42)';
+  g.fillStyle = 'rgba(246,236,216,0.5)';
   g.fillText('seed ' + game.seedLabel + '  ·  the island is already cracking', VIEW.width / 2, 672);
 }
 
@@ -142,13 +165,29 @@ function statRow(g, x, y, label, value) {
 
 export function drawWon(g, game) {
   const { run } = game;
+  const t = run.screenClock ?? 0;
   dim(g, 0.7);
+  celebration(g, t);
+
+  // The first moment lands with a soft ring behind the words.
+  const bloom = Math.max(0, 1 - t / 1.4);
+  if (bloom > 0) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const rg = g.createRadialGradient(VIEW.width / 2, 226, 10, VIEW.width / 2, 226, 260 + (1 - bloom) * 220);
+    rg.addColorStop(0, `rgba(120,255,235,${0.22 * bloom})`);
+    rg.addColorStop(1, 'rgba(60,200,190,0)');
+    g.fillStyle = rg;
+    g.fillRect(0, 0, VIEW.width, 500);
+    g.restore();
+  }
+
   g.textAlign = 'center';
   g.font = `900 64px ${DISPLAY}`;
   g.letterSpacing = '3px';
   g.fillStyle = '#9ff6e6';
   g.shadowColor = PALETTE.glow;
-  g.shadowBlur = 30;
+  g.shadowBlur = 26 + 10 * Math.sin(t * 3);
   g.fillText('THE ISLAND HOLDS', VIEW.width / 2, 244);
   g.shadowBlur = 0;
   g.letterSpacing = '0px';

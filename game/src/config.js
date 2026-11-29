@@ -12,6 +12,8 @@ export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export const DISPLAY = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
 /** One tile on screen, in pixels (16px textures drawn at two times). */
 export const TILE = 32;
+/** One sprite pixel of the miner, in screen pixels (the character is drawn at 4× on the tile grid). */
+export const PIXEL = TILE / 8;
 
 /** The world, in tiles. The island floats in the middle of it; below is only void. */
 export const WORLD = { width: 112, height: 68, cx: 56, surface: 27, halfWidth: 18, depth: 13 };
@@ -20,27 +22,43 @@ export const PEAKSTONES = 6;
 /** The distance a miner falls below the island before the void takes them. */
 export const KILL_Y = WORLD.height - 8;
 
-/** The crumble: a wave of rim blocks cracks, holds for a moment, then pops off into the void. */
+/**
+ * The crumble: a wave of rim blocks cracks, holds for a moment, then pops off into the void.
+ * The gap between waves is driven by how many peakstones are already out — every stone makes the
+ * island angrier — and is squeezed a little further as the waves pile up.
+ */
 export const CRUMBLE = {
   firstWave: 4.5,
   popTime: 1.15,
   baseInterval: 3.4,
-  minInterval: 1.25,
-  intervalRamp: 0.01,
+  minInterval: 1.3,
+  waveTighten: 0.005,
+  waveTightenCap: 0.35,
   baseWave: 5,
   waveRamp: 30,
   maxWave: 16,
 };
 
-/** The miner's box, in tiles, and how it moves. */
+/**
+ * Seconds between crumble waves at `found` peakstones and `waves` waves survived: 3.4 s with an
+ * untouched island, 1.3 s with all six out, never below the floor. The HUD reads this directly.
+ */
+export function crumbleInterval(found, waves = 0) {
+  const span = CRUMBLE.baseInterval - CRUMBLE.minInterval;
+  const fromStones = CRUMBLE.baseInterval - span * Math.min(1, Math.max(0, found) / PEAKSTONES);
+  const fromWaves = Math.min(CRUMBLE.waveTightenCap, Math.max(0, waves) * CRUMBLE.waveTighten);
+  return Math.max(CRUMBLE.minInterval, fromStones - fromWaves);
+}
+
+/** The miner's box, in tiles, and how it moves. Big enough to read at a glance, drawn at 4×. */
 export const PLAYER = {
-  width: 0.72,
-  height: 1.72,
-  speed: 6.8,
-  jump: 12.8,
+  width: 1.1,
+  height: 2.5,
+  speed: 7,
+  jump: 13.2,
   gravity: 34,
   maxFall: 36,
-  reach: 5.4,
+  reach: 5.6,
   coyote: 0.09,
   jumpBuffer: 0.12,
 };
@@ -101,9 +119,12 @@ export const PALETTE = {
   dust: '#c8a879',
   voidShade: '#05040d',
   ui: '#f6ecd8',
-  uiDim: '#b9ad9c',
+  uiDim: '#c6b9a3',
+  panel: 'rgba(8,6,19,0.74)',
+  panelEdge: 'rgba(255,226,176,0.24)',
   danger: '#ff6a5c',
   good: '#6fe6c8',
+  rim: '#ffcf8a',
   silhouette: '#181327',
   silhouetteFar: '#120e20',
 };
